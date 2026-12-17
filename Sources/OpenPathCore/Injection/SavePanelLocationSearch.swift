@@ -41,18 +41,29 @@ public enum SavePanelLocationSearch {
         }
 
         /// ファイル一覧の内部には潜らず、上限内で完全に調べたコンテナだけを返す。
+        /// stopAtSavePanel で起点がパネルでないときは、起点の子のうちシートとウィンドウだけを辿る（名前欄の探索と同じ。
+        /// `OpenPanelCriteria.isHostChildToSearch(role:)`）。
         func containers(in start: Reader.Node, stopAtSavePanel: Bool) throws -> [Reader.Node]? {
             var queue: [(node: Reader.Node, depth: Int)] = [(start, 0)]
             var head = 0
             var nodes: [Reader.Node] = []
+            var startIsHost = false
             while head < queue.count {
                 guard head < maximumNodes else { return nil }
                 let entry = queue[head]
                 head += 1
+                let role = try read { try reader.role(of: entry.node) }
+                if startIsHost, entry.depth == 1, !OpenPanelCriteria.isHostChildToSearch(role: role) { continue }
+                guard let role else { return nil }
                 nodes.append(entry.node)
-                guard let role = try read({ try reader.role(of: entry.node) }) else { return nil }
-                if stopAtSavePanel,
-                   try read({ try reader.identifier(of: entry.node) }) == "save-panel" { continue }
+                if stopAtSavePanel {
+                    let identifier = try read { try reader.identifier(of: entry.node) }
+                    if identifier == OpenPanelCriteria.savePanelIdentifier { continue }
+                    if entry.depth == 0, !OpenPanelCriteria.isPanelCandidate(role: role, subrole: nil, identifier: identifier) {
+                        let subrole = try read { try reader.subrole(of: entry.node) }
+                        startIsHost = !OpenPanelCriteria.isPanelCandidate(role: role, subrole: subrole, identifier: identifier)
+                    }
+                }
                 let leafRoles: Set<String> = ["AXButton", "AXTextField", "AXStaticText", "AXImage", "AXDisclosureTriangle", "AXPopUpButton", "AXMenuButton", "AXScrollBar", "AXSplitter", "AXValueIndicator"]
                 if fileListRoles.contains(role) || leafRoles.contains(role) || role == "AXMenu" { continue }
                 guard let next = try children(entry.node) else { return nil }
@@ -68,7 +79,7 @@ public enum SavePanelLocationSearch {
         for node in outer {
             let role = try read { try reader.role(of: node) }
             guard role == "AXWindow" || role == "AXSheet" else { continue }
-            if try read({ try reader.identifier(of: node) }) == "save-panel" { panels.append(node) }
+            if try read({ try reader.identifier(of: node) }) == OpenPanelCriteria.savePanelIdentifier { panels.append(node) }
         }
         guard panels.count == 1, let panel = panels.first,
               let controls = try containers(in: panel, stopAtSavePanel: false) else { return nil }
