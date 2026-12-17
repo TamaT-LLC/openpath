@@ -140,6 +140,26 @@ struct GoToFieldSearchTests {
         #expect(match.goButton?.name == "go")
     }
 
+    @Test("ホストのウィンドウの要素が多くても、ホストの中へは降りずに移動先シートの入力欄を見つける（ブラウザのダウンロード）")
+    func findsGoToSheetBehindCrowdedHostWindow() throws {
+        let hostWindow = FakeAXElement.standardWindow([
+            .crowdedTabStrip(),
+            .sheet("save-panel", Self.panelContents + [Self.classicGoToSheet()]),
+        ])
+
+        #expect(try FakeAXSearch.goToField(in: hostWindow)?.field.name == "path")
+    }
+
+    @Test("保存パネルがホストのウィンドウの子のウィンドウとして付いていても、その上の移動先シートの入力欄を見つける")
+    func findsGoToSheetInSavePanelWindowOfHost() throws {
+        let hostWindow = FakeAXElement.standardWindow([
+            .crowdedTabStrip(),
+            .savePanelWindow(Self.panelContents + [Self.classicGoToSheet()]),
+        ])
+
+        #expect(try FakeAXSearch.goToField(in: hostWindow)?.field.name == "path")
+    }
+
     @Test("「移動」ボタンのあるシートの入力欄を、placeholder だけで判定した入力欄より優先する")
     func prefersFieldPairedWithGoButton() throws {
         let panel = FakeAXElement.dialog([

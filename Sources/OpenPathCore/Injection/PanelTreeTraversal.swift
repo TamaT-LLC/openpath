@@ -33,6 +33,7 @@ enum PanelTreeTraversal {
         let container: Container
         /// 子の所属先。自身がシートなら自身。
         let childContainer: Container
+        var isRoot = false
     }
 
     static let rootContainerID = 0
@@ -44,18 +45,24 @@ enum PanelTreeTraversal {
     ///   - identifier: 起点の AXIdentifier。起点にだけ呼ぶ。
     ///   - role: 要素のロール。1 要素につき 1 回だけ呼ぶ。
     ///   - children: 要素の子。ファイル一覧など `GoToSheetScan.prunedRoles` の要素には呼ばない。
+    ///   - pruneOutsidePanel: true なら、起点がパネルでない（ホストのウィンドウの）とき起点の子のシートとウィンドウだけを辿る
+    ///     （`OpenPanelCriteria.isHostChildToSearch(role:)`）。ウィンドウの中のうちシートの外は、これまでどおりパネルの外になる。
+    ///     保存・開くパネルがホストのウィンドウのシートとして付くアプリ（ブラウザのダウンロードやアップロードなど）で、ホストの
+    ///     ツールバーやタブで探索の上限を使い切らないようにする。深さの上限は `hostSearch(_:)`。
     /// - Throws: 打ち切り条件に達したら、それ以降の AX 操作をせずに `ScanCutoff.Reached`。
     static func elements<Node>(
         in root: Node,
         search: BoundedBreadthFirstSearch,
         cutoff: ScanCutoff,
+        pruneOutsidePanel: Bool = false,
         role: (Node) -> String?,
         subrole: (Node) -> String?,
         identifier: (Node) -> String?,
         children: (Node) -> [Node]
     ) throws -> [Element<Node>] {
         try traverse(
-            in: root, search: search, cutoff: cutoff, role: role, subrole: subrole, identifier: identifier, children: children
+            in: root, search: search, cutoff: cutoff, pruneOutsidePanel: pruneOutsidePanel,
+            role: role, subrole: subrole, identifier: identifier, children: children
         ).elements
     }
 
@@ -64,6 +71,7 @@ enum PanelTreeTraversal {
         in root: Node,
         search: BoundedBreadthFirstSearch,
         cutoff: ScanCutoff,
+        pruneOutsidePanel: Bool = false,
         role: (Node) -> String?,
         subrole: (Node) -> String?,
         identifier: (Node) -> String?,
@@ -71,15 +79,17 @@ enum PanelTreeTraversal {
     ) throws -> (isRootPanel: Bool, elements: [Element<Node>]) {
         let rootKind = try classifyRoot(root, cutoff: cutoff, role: role, subrole: subrole, identifier: identifier)
         let rootContainer = Container(id: rootContainerID, isInPanel: rootKind.isPanel)
+        let sheetsOnly = pruneOutsidePanel && !rootKind.isPanel
+        let activeSearch = sheetsOnly ? hostSearch(search) : search
         var nextSheetID = rootContainerID + 1
-        let elements = try search.descendants(
-            of: Element(node: root, role: rootKind.role, container: rootContainer, childContainer: rootContainer),
+        let elements = try activeSearch.descendants(
+            of: Element(node: root, role: rootKind.role, container: rootContainer, childContainer: rootContainer, isRoot: true),
             children: { parent in
                 if let parentRole = parent.role, GoToSheetScan.prunedRoles.contains(parentRole) {
                     return []
                 }
                 try cutoff.throwIfReached()
-                return try children(parent.node).map { child in
+                let childElements = try children(parent.node).map { child in
                     try cutoff.throwIfReached()
                     let childRole = role(child)
                     var childContainer = parent.childContainer
@@ -89,14 +99,24 @@ enum PanelTreeTraversal {
                     }
                     return Element(node: child, role: childRole, container: parent.childContainer, childContainer: childContainer)
                 }
+                guard sheetsOnly, parent.isRoot else { return childElements }
+                return childElements.filter { OpenPanelCriteria.isHostChildToSearch(role: $0.role) }
             }
         )
         return (rootKind.isPanel, elements)
     }
 
+    /// 起点がホストのウィンドウで、その子のシートとウィンドウだけを辿るときの探索の上限。パネル判定（`OpenPanelLocator`）がシートの入れ子を
+    /// `OpenPanelCriteria.maxSheetNestingDepth` 段まで辿るのに合わせ、実際の入れ子の段数によらず一律にその段数を深さへ足す。
+    static func hostSearch(_ search: BoundedBreadthFirstSearch) -> BoundedBreadthFirstSearch {
+        BoundedBreadthFirstSearch(
+            maxDepth: search.maxDepth + OpenPanelCriteria.maxSheetNestingDepth, maxVisitedNodes: search.maxVisitedNodes
+        )
+    }
+
     /// 起点をパネルそのものとみなすか。AXIdentifier は、ロール・サブロールでパネルと分からないときだけ読む。
     /// - Returns: 起点のロールと、パネルとみなすか。
-    private static func classifyRoot<Node>(
+    static func classifyRoot<Node>(
         _ root: Node,
         cutoff: ScanCutoff,
         role: (Node) -> String?,

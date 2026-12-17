@@ -44,7 +44,7 @@ struct GoToSheetScanTests {
     }
 
     /// 子の取得を要求された要素の名前を記録しながら集計する。
-    private static func scan(_ root: Element, visited: inout [String]) throws -> GoToSheetScan {
+    private static func scan(_ root: Element, visited: inout [String], sheetsOnly: Bool = false) throws -> GoToSheetScan {
         try GoToSheetScan.scan(
             from: root,
             role: { $0.role },
@@ -53,7 +53,8 @@ struct GoToSheetScanTests {
                 return element.children
             },
             placeholder: { $0.placeholder },
-            identifier: { $0.identifier }
+            identifier: { $0.identifier },
+            sheetsOnly: sheetsOnly
         )
     }
 
@@ -124,6 +125,43 @@ struct GoToSheetScanTests {
         let afterGoTo = try Self.scan(.window([.sheet("open-panel", [.button("open"), .sheet("go-to")])]))
 
         #expect(afterGoTo.indicatesSheetShown(since: baseline))
+    }
+
+    @Test("ホストのウィンドウの要素が多くても、ホストの中へは降りずにシートの上の移動先シートを見つける（ブラウザのダウンロード）")
+    func detectsGoToSheetBehindCrowdedHostWindow() throws {
+        let tabs = (0..<BoundedBreadthFirstSearch.defaultMaxVisitedNodes + 50).map { Element.button("tab-\($0)") }
+        let tabStrip = Element(name: "tab-strip", role: "AXGroup", children: tabs)
+        let before = Element.window([tabStrip, .sheet("save-panel", [.button("save")])])
+        let after = Element.window([tabStrip, .sheet("save-panel", [.button("save"), .modernGoToSheet()])])
+        let isHost = try GoToSheetScan.isHostWindow(
+            before, role: { $0.role }, subrole: { _ in nil }, identifier: { $0.identifier }
+        )
+        var visited: [String] = []
+
+        let baseline = try Self.scan(before, visited: &visited, sheetsOnly: isHost)
+        let afterGoTo = try Self.scan(after, visited: &visited, sheetsOnly: isHost)
+
+        #expect(isHost)
+        #expect(afterGoTo.indicatesSheetShown(since: baseline))
+        #expect(!visited.contains("tab-strip"))
+    }
+
+    @Test("保存パネルがホストのウィンドウの子のウィンドウとして付いていても、その上の移動先シートを見つける")
+    func detectsGoToSheetInSavePanelWindowOfHost() throws {
+        let tabs = (0..<BoundedBreadthFirstSearch.defaultMaxVisitedNodes + 50).map { Element.button("tab-\($0)") }
+        let tabStrip = Element(name: "tab-strip", role: "AXGroup", children: tabs)
+        let panel = { (children: [Element]) in
+            Element(name: "save-panel", role: "AXWindow", identifier: "save-panel", children: children)
+        }
+        let before = Element.window([tabStrip, panel([.button("save")])])
+        let after = Element.window([tabStrip, panel([.button("save"), .modernGoToSheet()])])
+        var visited: [String] = []
+
+        let baseline = try Self.scan(before, visited: &visited, sheetsOnly: true)
+        let afterGoTo = try Self.scan(after, visited: &visited, sheetsOnly: true)
+
+        #expect(afterGoTo.indicatesSheetShown(since: baseline))
+        #expect(!visited.contains("tab-strip"))
     }
 
     @Test("ファイル一覧など行の多い要素の中へは降りない（AX の往復を減らすため）")

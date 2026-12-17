@@ -91,6 +91,16 @@ struct OpenButtonSearchTests {
         #expect(try FakeAXSearch.openButton(in: hostWindow)?.button.name == "confirm")
     }
 
+    @Test("ホストのウィンドウの要素が多くても、ホストの中へは降りずにシートのパネルの確定ボタンを見つける（ブラウザのアップロード）")
+    func findsButtonBehindCrowdedHostWindow() throws {
+        let hostWindow = FakeAXElement.standardWindow([
+            .crowdedTabStrip(),
+            .sheet("open-panel", Self.panelContents(confirmTitle: "Open")),
+        ])
+
+        #expect(try FakeAXSearch.openButton(in: hostWindow)?.button.name == "confirm")
+    }
+
     // MARK: - 起点がパネルそのもの（Issue #89）
 
     @Test("フォーカス中のウィンドウがシート型のパネル自体（ロール AXSheet・サブロール無し）でも、その確定ボタンを見つける（Issue #89）")

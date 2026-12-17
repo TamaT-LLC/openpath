@@ -25,6 +25,11 @@ struct FakeAXElement: Equatable, Sendable {
         FakeAXElement(name: "window", role: "AXWindow", subrole: "AXStandardWindow", children: children)
     }
 
+    /// ホストのウィンドウの子として付いた、`save-panel` の識別子を持つウィンドウの保存パネル（#139 の保存先の確認が受け入れる形）。
+    static func savePanelWindow(_ children: [FakeAXElement]) -> FakeAXElement {
+        FakeAXElement(name: "save-panel-window", role: "AXWindow", identifier: "save-panel", children: children)
+    }
+
     static func sheet(_ name: String, _ children: [FakeAXElement]) -> FakeAXElement {
         FakeAXElement(name: name, role: "AXSheet", children: children)
     }
@@ -79,6 +84,11 @@ struct FakeAXElement: Equatable, Sendable {
 
     static func group(_ name: String, _ children: [FakeAXElement]) -> FakeAXElement {
         FakeAXElement(name: name, role: "AXGroup", children: children)
+    }
+
+    /// ブラウザのタブ列のように、ホストのウィンドウで探索の訪問数の上限を超える数のボタンを持つ要素。
+    static func crowdedTabStrip() -> FakeAXElement {
+        group("tab-strip", (0..<BoundedBreadthFirstSearch.defaultMaxVisitedNodes + 50).map { button("tab-\($0)", title: "Tab \($0)") })
     }
 
     static func textField(_ name: String, placeholder: String? = nil) -> FakeAXElement {
