@@ -47,7 +47,8 @@ public enum GoToFieldSearch {
     static let suggestionListRole = "AXTable"
 
     /// - Parameters:
-    ///   - search: 探索の上限。既定は DSN-001 §2.2 と同じ深さ 6・400 要素。
+    ///   - search: 探索の上限。既定は DSN-001 §2.2 と同じ深さ 6・400 要素。起点の子のシートだけを辿るときは、深さに
+    ///     `OpenPanelCriteria.maxSheetNestingDepth` を足す（`PanelTreeTraversal.hostSearch(_:)`）。
     ///   - cutoff: 打ち切り条件。AX 操作（各クロージャの呼び出し）の直前に確かめる。
     ///   - subrole: 起点と入力欄にだけ呼ぶ。
     ///   - title: ボタンにだけ呼ぶ。
@@ -66,7 +67,8 @@ public enum GoToFieldSearch {
         children: (Node) -> [Node]
     ) throws -> GoToFieldMatch<Node>? {
         let elements = try PanelTreeTraversal.elements(
-            in: root, search: search, cutoff: cutoff, role: role, subrole: subrole, identifier: identifier, children: children
+            in: root, search: search, cutoff: cutoff, pruneOutsidePanel: true,
+            role: role, subrole: subrole, identifier: identifier, children: children
         )
         var containers = ContainerControls<Node>()
         var fields: [(element: PanelTreeTraversal.Element<Node>, isGoToField: Bool)] = []
@@ -164,7 +166,8 @@ public enum OpenButtonSearch {
         .union(GoToFieldSearch.goButtonTitles)
 
     /// - Parameters:
-    ///   - search: 探索の上限。既定は DSN-001 §2.2 と同じ深さ 6・400 要素。
+    ///   - search: 探索の上限。既定は DSN-001 §2.2 と同じ深さ 6・400 要素。起点の子のシートだけを辿るときは、深さに
+    ///     `OpenPanelCriteria.maxSheetNestingDepth` を足す（`PanelTreeTraversal.hostSearch(_:)`）。
     ///   - cutoff: 打ち切り条件。AX 操作（各クロージャの呼び出し）の直前に確かめる。
     ///   - subrole: 起点にだけ呼ぶ。
     ///   - identifier: 起点にだけ呼ぶ（ロール・サブロールでパネルと分からないとき）。
@@ -183,7 +186,8 @@ public enum OpenButtonSearch {
         children: (Node) -> [Node]
     ) throws -> OpenButtonMatch<Node>? {
         let traversal = try PanelTreeTraversal.traverse(
-            in: root, search: search, cutoff: cutoff, role: role, subrole: subrole, identifier: identifier, children: children
+            in: root, search: search, cutoff: cutoff, pruneOutsidePanel: true,
+            role: role, subrole: subrole, identifier: identifier, children: children
         )
         let buttons = traversal.elements.filter { $0.container.isInPanel && $0.role == PanelTreeTraversal.buttonRole }
         // シートは、ホストのウィンドウの子でもパネル（またはその上に重なったシート）として扱う

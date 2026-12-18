@@ -47,12 +47,15 @@ public struct GoToSheetScan: Equatable, Sendable {
 
     /// root（パネルのウィンドウ）の子孫を幅優先で集計する。
     /// - Parameters:
-    ///   - search: 探索の上限。既定は DSN-001 §2.2 と同じ深さ 6・400 要素。
+    ///   - search: 探索の上限。既定は DSN-001 §2.2 と同じ深さ 6・400 要素。起点の子のシートだけを辿るときは、深さに
+    ///     `OpenPanelCriteria.maxSheetNestingDepth` を足す（`PanelTreeTraversal.hostSearch(_:)`）。
     ///   - cutoff: 打ち切り条件。role / children / placeholder の各呼び出し（AX 操作）の直前に確かめる。
     ///   - role: 要素のロール。1 要素につき 1 回だけ呼ぶ。
     ///   - children: 要素の子。ファイル一覧など `prunedRoles` の要素には呼ばない。
     ///   - placeholder: 入力欄の placeholder。入力欄のロールの要素にだけ呼ぶ。
     ///   - identifier: 入力欄の AXIdentifier。入力欄のロールの要素にだけ呼ぶ。
+    ///   - sheetsOnly: true なら起点の子のシートとウィンドウだけを辿る（`OpenPanelCriteria.isHostChildToSearch(role:)`）。起点がホストのウィンドウのとき（`isHostWindow(_:…)`）に使う。
+    ///     ⌘⇧G を待つ間の繰り返しの集計で、起点の判定（AX の往復）を毎回しないよう呼び出し側で一度だけ判定する。
     /// - Throws: 打ち切り条件に達したら、それ以降の AX 操作をせずに `ScanCutoff.Reached`。
     public static func scan<Node>(
         from root: Node,
@@ -61,22 +64,24 @@ public struct GoToSheetScan: Equatable, Sendable {
         role: (Node) -> String?,
         children: (Node) -> [Node],
         placeholder: (Node) -> String?,
-        identifier: (Node) -> String? = { _ in nil }
+        identifier: (Node) -> String? = { _ in nil },
+        sheetsOnly: Bool = false
     ) throws -> GoToSheetScan {
         // ロールの読み取り（AX の往復）を 1 要素 1 回にするため、子を列挙するときにロールも読んで組にする
-        let rootElement = ScannedElement(node: root, role: nil)
+        let rootElement = ScannedElement(node: root, role: nil, isRoot: true)
         var counts: [ScannedKind: Int] = [:]
-        _ = try search.descendants(
+        _ = try (sheetsOnly ? PanelTreeTraversal.hostSearch(search) : search).descendants(
             of: rootElement,
             children: { element in
                 if let elementRole = element.role, prunedRoles.contains(elementRole) {
                     return []
                 }
                 try cutoff.throwIfReached()
-                return try children(element.node).map { child in
+                let scanned = try children(element.node).map { child in
                     try cutoff.throwIfReached()
                     return ScannedElement(node: child, role: role(child))
                 }
+                return sheetsOnly && element.isRoot ? scanned.filter { OpenPanelCriteria.isHostChildToSearch(role: $0.role) } : scanned
             },
             where: { element in
                 guard let kind = try classify(element, cutoff: cutoff, placeholder: placeholder, identifier: identifier) else {
@@ -91,6 +96,19 @@ public struct GoToSheetScan: Equatable, Sendable {
             pathFieldCount: counts[.pathField, default: 0],
             goToFieldCount: counts[.goToField, default: 0]
         )
+    }
+
+    /// 起点がパネルでない（ホストのウィンドウの）か。パネルがシートとして付いたブラウザのウィンドウなどで、`scan` の
+    /// `sheetsOnly` に渡し、ホストのツールバーやタブで探索の上限を使い切らないようにする（`PanelTreeTraversal` の `pruneOutsidePanel` と同じ）。
+    /// - Throws: 打ち切り条件に達したら、それ以降の AX 操作をせずに `ScanCutoff.Reached`。
+    public static func isHostWindow<Node>(
+        _ root: Node,
+        cutoff: ScanCutoff = .never,
+        role: (Node) -> String?,
+        subrole: (Node) -> String?,
+        identifier: (Node) -> String?
+    ) throws -> Bool {
+        try !PanelTreeTraversal.classifyRoot(root, cutoff: cutoff, role: role, subrole: subrole, identifier: identifier).isPanel
     }
 
     /// 移動先シートの入力欄は AXIdentifier で見分け、placeholder は読まない（macOS 13 以降の入力欄には placeholder が無い）。
@@ -119,6 +137,7 @@ public struct GoToSheetScan: Equatable, Sendable {
 private struct ScannedElement<Node> {
     let node: Node
     let role: String?
+    var isRoot = false
 }
 
 /// 集計する要素の種類。

@@ -25,11 +25,12 @@ public final class GoToSheetDetector: GoToSheetDetecting {
             // 自分自身へキー入力を送らないよう、注入先のパネルが無いものとして扱う
             throw InjectionError.panelGone
         }
-        let (window, baseline) = try await onAXQueue { () throws -> (AXUIElement, GoToSheetScan) in
+        let (window, sheetsOnly, baseline) = try await onAXQueue { () throws -> (AXUIElement, Bool, GoToSheetScan) in
             let window = try GoToSheetAX.focusedWindow(ofProcess: processID)
-            return (window, try GoToSheetAX.scan(window, cutoff: cutoff))
+            let sheetsOnly = try GoToSheetAX.isHostWindow(window, cutoff: cutoff)
+            return (window, sheetsOnly, try GoToSheetAX.scan(window, sheetsOnly: sheetsOnly, cutoff: cutoff))
         }
-        return GoToSheetAXProbe(window: window, baseline: baseline)
+        return GoToSheetAXProbe(window: window, sheetsOnly: sheetsOnly, baseline: baseline)
     }
 }
 
@@ -37,10 +38,13 @@ public final class GoToSheetDetector: GoToSheetDetecting {
 @MainActor
 private final class GoToSheetAXProbe: GoToSheetProbe {
     private let window: AXUIElement
+    /// 起点がホストのウィンドウか。注入の間はウィンドウが変わらないため、`makeProbe` で一度だけ判定する。
+    private let sheetsOnly: Bool
     private let baseline: GoToSheetScan
 
-    init(window: AXUIElement, baseline: GoToSheetScan) {
+    init(window: AXUIElement, sheetsOnly: Bool, baseline: GoToSheetScan) {
         self.window = window
+        self.sheetsOnly = sheetsOnly
         self.baseline = baseline
     }
 
@@ -50,8 +54,9 @@ private final class GoToSheetAXProbe: GoToSheetProbe {
 
     func isSheetShown(cutoff: ScanCutoff) async throws -> Bool {
         let window = window
+        let sheetsOnly = sheetsOnly
         let current = try await onAXQueue { () throws -> GoToSheetScan in
-            try GoToSheetAX.scan(window, cutoff: cutoff)
+            try GoToSheetAX.scan(window, sheetsOnly: sheetsOnly, cutoff: cutoff)
         }
         return current.indicatesSheetShown(since: baseline)
     }
@@ -80,14 +85,21 @@ enum GoToSheetAX {
 
     /// 子の取得に失敗した要素（タイムアウトを含む）は子なしとして扱う（BoundedBreadthFirstSearch と同じく、判定を止めない）。
     /// 走査全体の長さは cutoff（シート待ちの期限と注入のキャンセル）で抑える。
-    static func scan(_ window: AXUIElement, cutoff: ScanCutoff) throws -> GoToSheetScan {
+    static func scan(_ window: AXUIElement, sheetsOnly: Bool, cutoff: ScanCutoff) throws -> GoToSheetScan {
         try GoToSheetScan.scan(
             from: window,
             cutoff: cutoff,
             role: { $0.role },
             children: { $0.children.map(limitingMessagingTimeout) },
             placeholder: { $0.attr(kAXPlaceholderValueAttribute) },
-            identifier: { $0.attr(kAXIdentifierAttribute) }
+            identifier: { $0.attr(kAXIdentifierAttribute) },
+            sheetsOnly: sheetsOnly
+        )
+    }
+
+    static func isHostWindow(_ window: AXUIElement, cutoff: ScanCutoff) throws -> Bool {
+        try GoToSheetScan.isHostWindow(
+            window, cutoff: cutoff, role: { $0.role }, subrole: { $0.subrole }, identifier: { $0.attr(kAXIdentifierAttribute) }
         )
     }
 

@@ -7,6 +7,7 @@ public enum OpenPanelCriteria {
     public static let dialogSubrole = "AXDialog"
     /// シートはロールが `AXSheet` になる。DSN-001 のコードに合わせ、サブロールが `AXSheet` の要素も対象にする。
     public static let sheetRole = "AXSheet"
+    public static let windowRole = "AXWindow"
     public static let buttonRole = "AXButton"
     public static let textFieldRole = "AXTextField"
     /// ファイル一覧のロール（条件 3）。カラム表示（AXBrowser）とリスト表示（AXOutline / AXTable）。
@@ -43,6 +44,13 @@ public enum OpenPanelCriteria {
     public static let openPanelIdentifier = "open-panel"
     public static let savePanelIdentifier = "save-panel"
     public static let saveButtonTitles: Set<String> = ["保存", "Save"]
+
+    /// 起点がホストのウィンドウのとき、その直下の子のうち辿る要素か。保存・開くパネルはホストのシート（AXSheet）として付くか、
+    /// `save-panel` の識別子を持つウィンドウ（AXWindow）として付く（#139）。ホストのツールバーやタブは辿らない。
+    /// 識別子は読まない（AX の往復を増やさない）。ウィンドウの中のうちシートの外は、パネルの外として扱われる。
+    public static func isHostChildToSearch(role: String?) -> Bool {
+        role == sheetRole || role == windowRole
+    }
 
     /// パネルの候補（条件 1）か。ダイアログのウィンドウ、シート、AXIdentifier が `open-panel` のウィンドウが対象。
     public static func isPanelCandidate(role: String?, subrole: String?, identifier: String? = nil) -> Bool {

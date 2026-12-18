@@ -32,6 +32,8 @@ public final class SaveFilenamePreservation {
 }
 
 /// 同じパネル内の「保存」ボタンと名前欄を組にして探す。検索欄・移動先シート・一覧内のリネーム欄は選ばない。
+///
+/// 起点がホストのウィンドウのときは、ホストの中へは降りずにシートだけを探す（`PanelTreeTraversal` の `pruneOutsidePanel`）。
 public enum SaveFilenameSearch {
     /// パネルごとに保存/選択ボタンと名前欄を対応付け、一意に決まる欄だけを返す。
     /// 検索欄・一覧内の入力欄・別シートのボタンは除外し、各読み取り前に cutoff を確認する。
@@ -46,7 +48,7 @@ public enum SaveFilenameSearch {
         children: (Node) -> [Node]
     ) throws -> Node? {
         let elements = try PanelTreeTraversal.elements(
-            in: root, search: BoundedBreadthFirstSearch(), cutoff: cutoff,
+            in: root, search: BoundedBreadthFirstSearch(), cutoff: cutoff, pruneOutsidePanel: true,
             role: role, subrole: subrole, identifier: identifier, children: children
         )
         var buttons = Set<Int>()

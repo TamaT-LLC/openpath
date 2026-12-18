@@ -56,11 +56,11 @@ struct SavePanelLocationSearchTests {
             return list
         }
 
-        static func panel(_ rows: [Node], controls: [Node] = [Node.search()]) -> Node {
+        static func panel(_ rows: [Node], controls: [Node] = [Node.search()], role: String = "AXWindow") -> Node {
             let sidebar = Node("AXOutline", identifier: "sidebar")
             sidebar.rows = [.row("/wrong/sidebar/item")]
             sidebar.children = sidebar.rows
-            return Node("AXWindow", identifier: "save-panel", children: [sidebar, .list(rows)] + controls)
+            return Node(role, identifier: "save-panel", children: [sidebar, .list(rows)] + controls)
         }
     }
 
@@ -127,6 +127,20 @@ struct SavePanelLocationSearchTests {
         panel.identifier = "save-panel"
         let host = Node("AXWindow", children: [Node.search("unrelated host search"), panel])
         #expect(try path(host) == "/example/current")
+    }
+
+    @Test("ホストのウィンドウのツールバーやタブが多くても、シートの save-panel の保存先を読む")
+    func ignoresCrowdedHostWindow() throws {
+        let tabs = Node("AXGroup", children: (0..<30).map { _ in
+            Node("AXGroup", children: (0..<5).map { _ in Node("AXGroup") })
+        })
+        let host = Node("AXWindow", children: [tabs, Node("AXWebArea"), Node.panel([.row("/example/current/child")])])
+        #expect(try path(host) == "/example/current")
+        let sheetPanel = Node.panel([.row("/example/sheet/child")], role: "AXSheet")
+        let sheetHost = Node("AXWindow", children: [tabs, Node("AXWebArea"), sheetPanel])
+        #expect(try path(sheetHost) == "/example/sheet")
+        let remote = Node("AXSheet", children: [Node("AXGroup", children: [Node.panel([.row("/example/remote/child")])])])
+        #expect(try path(remote) == "/example/remote")
     }
 
     @Test("開くパネル・未知の一覧・compact・空・複数のパネルは確認不能にする")
